@@ -60,16 +60,35 @@ def format_bin_result(bin_number: str, data: dict) -> str:
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
-        "Send a 6–8 digit BIN/IIN to view public issuer metadata.\n"
-        "Apple Store indicates official retail-store presence in the country only.\n"
-        "This bot does not verify cards, payments, or 3-D Secure status."
+        "💳 BIN LOOKUP\\n\\n"
+        "Use this command with a 6–8 digit BIN/IIN:\\n"
+        "/bin 123456\\n\\n"
+        "Example: /bin 123456\\n"
+        "This shows public issuer metadata only; it does not verify cards, payments, or 3-D Secure status."
     )
+
+
+async def bin_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not context.args:
+        await update.message.reply_text(
+            "Please enter a BIN after /bin.\\n"
+            "Example: /bin 123456"
+        )
+        return
+    await lookup_bin(update, context.args[0].strip())
 
 
 async def handle_bin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     value = (update.message.text or "").strip()
+    await lookup_bin(update, value)
+
+
+async def lookup_bin(update: Update, value: str) -> None:
     if not value.isdigit() or not 6 <= len(value) <= 8:
-        await update.message.reply_text("Please send only a 6–8 digit BIN/IIN.")
+        await update.message.reply_text(
+            "Please send a valid 6–8 digit BIN/IIN.\\n"
+            "Example: /bin 123456"
+        )
         return
 
     try:
@@ -91,7 +110,6 @@ async def handle_bin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         )
     except ValueError:
         await update.message.reply_text("The BIN information service returned invalid data.")
-
 
 def main() -> None:
     token = os.getenv("BOT_TOKEN")
