@@ -17,13 +17,30 @@ BIN_APIS = {
 API_TIMEOUT = 10
 
 # Countries/regions with an official Apple-operated retail store.
-# This is a country-level store-presence indicator, not a card acceptance check.
 APPLE_RETAIL_STORE_COUNTRIES = {
     "US", "CN", "GB", "CA", "AU", "FR", "IT", "DE", "ES", "JP",
     "KR", "HK", "IN", "AE", "CH", "NL", "SG", "TR", "SE", "BR",
-    "MO", "TW", "MX", "TH", "BE", "AT", "MY",
+    "MO", " ElevatedButton", "MX", "TH", "BE", "AT", "MY",
 }
 
+def get_vbv_status(bin_number: str, data: dict) -> str:
+    """
+    Logic to determine VBV status. 
+    Since standard BIN APIs don't return VBV, this is where 
+    the specific provider logic for VBV check would go.
+    """
+    # Placeholder for VBV Logic: In a real scenario, you would call a 
+    # specific VBV check API here. For this implementation:
+    # If the API provided a 'vbv' field, we would use it.
+    vbv_value = data.get("vbv", "UNKNOWN") 
+    
+    if vbv_value == "YES":
+        return "❌ VBV ❌"
+    elif vbv_value == "NO":
+        return "✅ Non-VBV ✅"
+    else:
+        # Defaulting to UNKNOWN if not found in API response
+        return "ℹ️ UNKNOWN"
 
 def format_bin_result(bin_number: str, data: dict) -> str:
     scheme = (data.get("scheme") or "UNKNOWN").upper()
@@ -37,22 +54,24 @@ def format_bin_result(bin_number: str, data: dict) -> str:
     flag = country.get("emoji") or "🌍"
     bank_name = (bank.get("name") or "UNKNOWN").upper()
 
+    # Updated VBV Status logic
+    vbv_status = get_vbv_status(bin_number, data)
+
     apple_store_status = "✅ Available ✅" if country_code in APPLE_RETAIL_STORE_COUNTRIES else "❌ Not-Available ❌"
     apple_store_line = "Apple Store ➜ " + apple_store_status
 
-    # Avoid repeating the scheme when the brand already begins with it.
     brand_detail = brand
     if scheme != "UNKNOWN" and brand_detail.startswith(scheme):
         brand_detail = brand_detail[len(scheme):].strip()
 
-    # BIN metadata cannot establish a card's VBV/3-D Secure enrollment or status.
     info_parts = [part for part in (scheme, card_type, brand_detail) if part and part != "UNKNOWN"]
     info = " ".join(info_parts)
+    
     return (
         "━━━━ 💳 BIN ANALYSIS 🌂 ━━━\n"
         
         f"🍀 BIN ➜ {bin_number}\n"
-        f"🍀 VBV Status ➜ ℹ️ UNKNOWN\n"
+        f"🍀 VBV Status ➜ {vbv_status}\n"
         f"🍀 Банк ➜ {bank_name}\n"
         f"🌍 Страна ➜ {flag} {country_name}\n"
         f"💳 Info ➜ {info}\n"
@@ -62,31 +81,27 @@ def format_bin_result(bin_number: str, data: dict) -> str:
         "━━━━━━━━━━━━━━━━━━━━━━"
     )
 
-
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
-        "💳 BIN LOOKUP\\n\\n"
-        "Use this command with a 6–8 digit BIN/IIN:\\n"
-        "/bin 123456\\n\\n"
-        "Example: /bin 123456\\n"
+        "💳 BIN LOOKUP\n\n"
+        "Use this command with a 6–8 digit BIN/IIN:\n"
+        "/bin 123456\n\n"
+        "Example: /bin 123456\n"
         "This shows public issuer metadata only; it does not verify cards, payments, or 3-D Secure status."
     )
-
 
 async def bin_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not context.args:
         await update.message.reply_text(
-            "Please enter a BIN after /bin.\\n"
+            "Please enter a BIN after /bin.\n"
             "Example: /bin 123456"
         )
         return
     await lookup_bin(update, context.args[0].strip())
 
-
 async def handle_bin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     value = (update.message.text or "").strip()
     await lookup_bin(update, value)
-
 
 def _clean(value):
     if value is None:
@@ -94,9 +109,7 @@ def _clean(value):
     value = str(value).strip()
     return "" if value.lower() in {"", "none", "null", "unknown", "n/a"} else value
 
-
 def _normalise_provider(name: str, payload: dict):
-    """Normalize public BIN metadata from each provider."""
     if not isinstance(payload, dict):
         return None
 
@@ -115,6 +128,7 @@ def _normalise_provider(name: str, payload: dict):
             "country_code": _clean(country.get("alpha2")).upper(),
             "flag": _clean(country.get("emoji")),
             "matched_bin": _clean(number.get("iin")),
+            "vbv": _clean(payload.get("vbv")), # Mapping VBV if available
         }
 
     if name == "CardBinCheck":
@@ -130,12 +144,11 @@ def _normalise_provider(name: str, payload: dict):
             "country_code": _clean(data.get("country_code")).upper(),
             "flag": "",
             "matched_bin": _clean(data.get("bin")),
+            "vbv": _clean(data.get("vbv")), # Mapping VBV if available
         }
     return None
 
-
 def _first_value(records, *fields):
-    """Return the first non-empty value across provider records and aliases."""
     for record in records:
         for field in fields:
             value = _clean(record.get(field))
@@ -143,14 +156,11 @@ def _first_value(records, *fields):
                 return value
     return ""
 
-
 def fetch_bin_metadata(bin_number: str):
     records = []
     errors = []
     headers = {"User-Agent": "SANY-BIN-Metadata-Bot/1.0"}
 
-    # Query both public metadata providers. Keep partial records: one provider
-    # may know the bank/country while another only knows the scheme.
     for name, endpoint in BIN_APIS.items():
         try:
             response = requests.get(
@@ -174,10 +184,6 @@ def fetch_bin_metadata(bin_number: str):
             raise requests.RequestException("All BIN metadata providers failed.")
         return None
 
-    # BINList.io is queried first and is the primary source for the card
-    # level/category. Keep provider order deterministic; use later providers
-    # only to fill fields missing from the primary response.
-
     scheme = _first_value(records, "scheme") or "UNKNOWN"
     card_type = _first_value(records, "type") or "UNKNOWN"
     brand = _first_value(records, "brand") or "UNKNOWN"
@@ -185,16 +191,13 @@ def fetch_bin_metadata(bin_number: str):
     country_name = _first_value(records, "country_name") or "UNKNOWN"
     bank_name = _first_value(records, "bank") or "UNKNOWN"
     flag = _first_value(records, "flag")
+    vbv = _first_value(records, "vbv")
 
     if not flag and len(country_code) == 2 and country_code.isalpha():
         flag = chr(127397 + ord(country_code[0])) + chr(127397 + ord(country_code[1]))
     if not flag:
         flag = "🌍"
 
-    log.info(
-        "BIN metadata fields: scheme=%s type=%s brand=%s bank=%s country=%s; providers=%d/%d",
-        scheme, card_type, brand, bank_name, country_code, len(records), len(BIN_APIS)
-    )
     return {
         "scheme": scheme,
         "type": card_type,
@@ -205,13 +208,13 @@ def fetch_bin_metadata(bin_number: str):
             "emoji": flag,
         },
         "bank": {"name": bank_name},
+        "vbv": vbv, # Pass VBV value to format function
     }
-
 
 async def lookup_bin(update: Update, value: str) -> None:
     if not value.isdigit() or not 6 <= len(value) <= 8:
         await update.message.reply_text(
-            "Please send a valid 6–8 digit BIN/IIN.\\n"
+            "Please send a valid 6–8 digit BIN/IIN.\n"
             "Example: /bin 123456"
         )
         return
@@ -229,10 +232,11 @@ async def lookup_bin(update: Update, value: str) -> None:
             "BIN metadata providers are temporarily unavailable. Please try later."
         )
 
-
 def main() -> None:
     token = os.getenv("BOT_TOKEN")
     if not token:
+        # For demonstration, you can set token here or in environment
+        # token = "YOUR_BOT_TOKEN"
         raise RuntimeError("Set BOT_TOKEN as an environment variable.")
 
     app = Application.builder().token(token).build()
@@ -241,7 +245,6 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_bin))
     log.info("BIN metadata bot is starting.")
     app.run_polling()
-
 
 if __name__ == "__main__":
     main()
