@@ -38,15 +38,16 @@ def format_bin_result(bin_number: str, data: dict) -> str:
     )
 
     # BIN metadata cannot establish a card's VBV/3-D Secure enrollment or status.
+    info = " ".join(part for part in (scheme, card_type, brand) if part != "UNKNOWN")
     return (
-        "━━━━ 💳 BIN ANALYSIS 🌂 ━━━\n\n"
-        f"🍀 BIN ➜ {bin_number}\n"
-        "🍀 VBV Status ➜ ℹ️ UNKNOWN (not verifiable from BIN)\n"
-        f"🍀 Bank ➜ {bank_name}\n"
-        f"🌍 Country ➜ {country_name} ({country_code}) {flag}\n"
-        f"💳 Type ➜ {scheme}, {card_type}, {brand}\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"Apple Store ➜ {apple_store_status}\n"
+        "━━━━ 💳 BIN ANALYSIS 🌂 ━━━\\n"
+        f"🍀 BIN ➜ {bin_number}\\n"
+        "🍀 VBV Status ➜ ℹ️ UNKNOWN\\n"
+        f"🍀 Банк ➜ {bank_name}\\n"
+        f"🌍 Страна ➜ {flag} {country_name}\\n"
+        f"💳 Info ➜ {info}\\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\\n"
+        f"Apple Store ➜ {apple_store_status}\\n"
         "━━━━━━━━━━━━━━━━━━━━━━"
     )
 
