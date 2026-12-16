@@ -85,7 +85,6 @@ def process_bin(message, raw_text):
 def start(message):
     bot.reply_to(
         message,
-        "LFC Check:\n"
         "Hello! Send command /bin <number BIN> or !bin <number BIN> to get bank information."
     )
 
