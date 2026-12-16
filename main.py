@@ -48,7 +48,7 @@ def format_bin_result(bin_number: str, data: dict) -> str:
     return (
         "━━━━ 💳 BIN ANALYSIS 🌂 ━━━\n"
         f"🍀 BIN ➜ {bin_number}\n"
-        "🍀 VBV Status ➜ ℹ️ UNKNOWN\n"
+        f"🍀 VBV Status ➜ ℹ️ UNKNOWN\n"
         f"🍀 Банк ➜ {bank_name}\n"
         f"🌍 Страна ➜ {flag} {country_name}\n"
         f"💳 Info ➜ {info}\n"
