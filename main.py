@@ -1,0 +1,87 @@
+import os
+import logging
+import requests
+from telegram import Update
+from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+)
+log = logging.getLogger(__name__)
+
+BIN_API = "https://lookup.binlist.net/{}"
+
+
+def format_bin_result(bin_number: str, data: dict) -> str:
+    scheme = (data.get("scheme") or "UNKNOWN").upper()
+    card_type = (data.get("type") or "UNKNOWN").upper()
+    brand = (data.get("brand") or "UNKNOWN").upper()
+    country = data.get("country") or {}
+    bank = data.get("bank") or {}
+
+    country_name = (country.get("name") or "UNKNOWN").upper()
+    country_code = (country.get("alpha2") or "??").upper()
+    flag = country.get("emoji") or "🌍"
+    bank_name = (bank.get("name") or "UNKNOWN").upper()
+
+    # BIN metadata cannot establish a card's VBV/3-D Secure enrollment or status.
+    return (
+        "━━━━ 💳 BIN ANALYSIS 🌂 ━━━\n\n"
+        f"🍀 BIN ➜ {bin_number}\n"
+        "🍀 VBV Status ➜ ℹ️ UNKNOWN (not verifiable from BIN)\n"
+        f"🍀 Bank ➜ {bank_name}\n"
+        f"🌍 Country ➜ {country_name} ({country_code}) {flag}\n"
+        f"💳 Type ➜ {scheme}, {card_type}, {brand}\n\n"
+        "━━━━━━━━━━━━━━━━━━━━━━"
+    )
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text(
+        "Send a 6–8 digit BIN/IIN to view public issuer metadata.\n"
+        "This bot does not verify cards, payments, or 3-D Secure status."
+    )
+
+
+async def handle_bin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    value = (update.message.text or "").strip()
+    if not value.isdigit() or not 6 <= len(value) <= 8:
+        await update.message.reply_text("Please send only a 6–8 digit BIN/IIN.")
+        return
+
+    try:
+        response = requests.get(
+            BIN_API.format(value),
+            headers={"Accept-Version": "3"},
+            timeout=12,
+        )
+        if response.status_code == 404:
+            await update.message.reply_text("No public BIN metadata found.")
+            return
+        response.raise_for_status()
+        data = response.json()
+        await update.message.reply_text(format_bin_result(value, data))
+    except requests.RequestException as exc:
+        log.warning("BIN metadata request failed: %s", exc)
+        await update.message.reply_text(
+            "BIN information service is temporarily unavailable. Please try later."
+        )
+    except ValueError:
+        await update.message.reply_text("The BIN information service returned invalid data.")
+
+
+def main() -> None:
+    token = os.getenv("BOT_TOKEN")
+    if not token:
+        raise RuntimeError("Set BOT_TOKEN as an environment variable.")
+
+    app = Application.builder().token(token).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_bin))
+    log.info("BIN metadata bot is starting.")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
