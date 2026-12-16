@@ -12,6 +12,14 @@ log = logging.getLogger(__name__)
 
 BIN_API = "https://lookup.binlist.net/{}"
 
+# Countries/regions with an official Apple-operated retail store.
+# This is a country-level store-presence indicator, not a card acceptance check.
+APPLE_RETAIL_STORE_COUNTRIES = {
+    "US", "CN", "GB", "CA", "AU", "FR", "IT", "DE", "ES", "JP",
+    "KR", "HK", "IN", "AE", "CH", "NL", "SG", "TR", "SE", "BR",
+    "MO", "TW", "MX", "TH", "BE", "AT", "MY",
+}
+
 
 def format_bin_result(bin_number: str, data: dict) -> str:
     scheme = (data.get("scheme") or "UNKNOWN").upper()
@@ -25,6 +33,10 @@ def format_bin_result(bin_number: str, data: dict) -> str:
     flag = country.get("emoji") or "🌍"
     bank_name = (bank.get("name") or "UNKNOWN").upper()
 
+    apple_store_status = (
+        "✅ ✅" if country_code in APPLE_RETAIL_STORE_COUNTRIES else "❌ ❌"
+    )
+
     # BIN metadata cannot establish a card's VBV/3-D Secure enrollment or status.
     return (
         "━━━━ 💳 BIN ANALYSIS 🌂 ━━━\n\n"
@@ -33,6 +45,8 @@ def format_bin_result(bin_number: str, data: dict) -> str:
         f"🍀 Bank ➜ {bank_name}\n"
         f"🌍 Country ➜ {country_name} ({country_code}) {flag}\n"
         f"💳 Type ➜ {scheme}, {card_type}, {brand}\n\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Apple Store ➜ {apple_store_status}\n"
         "━━━━━━━━━━━━━━━━━━━━━━"
     )
 
@@ -40,6 +54,7 @@ def format_bin_result(bin_number: str, data: dict) -> str:
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Send a 6–8 digit BIN/IIN to view public issuer metadata.\n"
+        "Apple Store indicates official retail-store presence in the country only.\n"
         "This bot does not verify cards, payments, or 3-D Secure status."
     )
 
