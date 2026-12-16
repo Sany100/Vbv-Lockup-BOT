@@ -174,14 +174,9 @@ def fetch_bin_metadata(bin_number: str):
             raise requests.RequestException("All BIN metadata providers failed.")
         return None
 
-    # Prefer the most complete provider response, then fill any missing
-    # fields from the remaining provider(s). Do not discard fields on a tie.
-    records.sort(
-        key=lambda item: sum(bool(_clean(item.get(key))) for key in (
-            "scheme", "type", "brand", "bank", "country_name", "country_code"
-        )),
-        reverse=True,
-    )
+    # BINList.io is queried first and is the primary source for the card
+    # level/category. Keep provider order deterministic; use later providers
+    # only to fill fields missing from the primary response.
 
     scheme = _first_value(records, "scheme") or "UNKNOWN"
     card_type = _first_value(records, "type") or "UNKNOWN"
