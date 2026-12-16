@@ -10,7 +10,11 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
-BIN_API = "https://lookup.binlist.net/{}"
+BIN_APIS = {
+    "BINList.io": "https://binlist.io/lookup/{}/",
+    "CardBinCheck": "https://cardbincheck.com/api/bin/{}",
+}
+API_TIMEOUT = 10
 
 # Countries/regions with an official Apple-operated retail store.
 # This is a country-level store-presence indicator, not a card acceptance check.
@@ -82,6 +86,112 @@ async def handle_bin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     await lookup_bin(update, value)
 
 
+def _clean(value):
+    if value is None:
+        return ""
+    value = str(value).strip()
+    return "" if value.lower() in {"", "none", "null", "unknown", "n/a"} else value
+
+
+def _normalise_provider(name: str, payload: dict):
+    """Normalize public BIN metadata from each provider."""
+    if not isinstance(payload, dict):
+        return None
+
+    if name == "BINList.io":
+        if payload.get("success") is not True:
+            return None
+        country = payload.get("country") or {}
+        bank = payload.get("bank") or {}
+        number = payload.get("number") or {}
+        return {
+            "scheme": _clean(payload.get("scheme")),
+            "type": _clean(payload.get("type")),
+            "brand": _clean(payload.get("category")),
+            "bank": _clean(bank.get("name")),
+            "country_name": _clean(country.get("name")),
+            "country_code": _clean(country.get("alpha2")).upper(),
+            "flag": _clean(country.get("emoji")),
+            "matched_bin": _clean(number.get("iin")),
+        }
+
+    if name == "CardBinCheck":
+        if payload.get("success") is not True:
+            return None
+        data = payload.get("data") or {}
+        return {
+            "scheme": _clean(data.get("scheme")),
+            "type": _clean(data.get("funding")),
+            "brand": _clean(data.get("segment")),
+            "bank": _clean(data.get("issuer")),
+            "country_name": _clean(data.get("country_name")),
+            "country_code": _clean(data.get("country_code")).upper(),
+            "flag": "",
+            "matched_bin": _clean(data.get("bin")),
+        }
+    return None
+
+
+def _consensus(records, field):
+    values = {}
+    for record in records:
+        value = _clean(record.get(field))
+        if value:
+            values.setdefault(value.casefold(), []).append(value)
+    if not values:
+        return ""
+    ranked = sorted(values.values(), key=len, reverse=True)
+    # If providers disagree equally, do not guess.
+    if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
+        return ""
+    return ranked[0][0]
+
+
+def fetch_bin_metadata(bin_number: str):
+    records = []
+    errors = []
+    headers = {"User-Agent": "SANY-BIN-Metadata-Bot/1.0"}
+    for name, endpoint in BIN_APIS.items():
+        try:
+            response = requests.get(
+                endpoint.format(bin_number),
+                headers=headers,
+                timeout=API_TIMEOUT,
+            )
+            if response.status_code == 404:
+                continue
+            response.raise_for_status()
+            record = _normalise_provider(name, response.json())
+            if record:
+                records.append(record)
+        except (requests.RequestException, ValueError) as exc:
+            errors.append(name)
+            log.warning("%s lookup failed: %s", name, exc)
+
+    if not records:
+        if errors:
+            raise requests.RequestException("All BIN metadata providers failed.")
+        return None
+
+    merged = {
+        "scheme": _consensus(records, "scheme") or "UNKNOWN",
+        "type": _consensus(records, "type") or "UNKNOWN",
+        "brand": _consensus(records, "brand") or "UNKNOWN",
+        "country_code": _consensus(records, "country_code") or "??",
+    }
+    country_name = _consensus(records, "country_name") or "UNKNOWN"
+    bank_name = _consensus(records, "bank") or "UNKNOWN"
+    flag_values = [r["flag"] for r in records if r.get("flag")]
+    merged["country"] = {
+        "name": country_name,
+        "alpha2": merged["country_code"],
+        "emoji": flag_values[0] if flag_values else "🌍",
+    }
+    merged["bank"] = {"name": bank_name}
+    log.info("BIN metadata sources returned records: %d/%d", len(records), len(BIN_APIS))
+    return merged
+
+
 async def lookup_bin(update: Update, value: str) -> None:
     if not value.isdigit() or not 6 <= len(value) <= 8:
         await update.message.reply_text(
@@ -91,24 +201,18 @@ async def lookup_bin(update: Update, value: str) -> None:
         return
 
     try:
-        response = requests.get(
-            BIN_API.format(value),
-            headers={"Accept-Version": "3"},
-            timeout=12,
-        )
-        if response.status_code == 404:
-            await update.message.reply_text("No public BIN metadata found.")
+        data = fetch_bin_metadata(value)
+        if data is None:
+            await update.message.reply_text(
+                "No public BIN metadata was found in the available sources."
+            )
             return
-        response.raise_for_status()
-        data = response.json()
         await update.message.reply_text(format_bin_result(value, data))
-    except requests.RequestException as exc:
-        log.warning("BIN metadata request failed: %s", exc)
+    except requests.RequestException:
         await update.message.reply_text(
-            "BIN information service is temporarily unavailable. Please try later."
+            "BIN metadata providers are temporarily unavailable. Please try later."
         )
-    except ValueError:
-        await update.message.reply_text("The BIN information service returned invalid data.")
+
 
 def main() -> None:
     token = os.getenv("BOT_TOKEN")
