@@ -73,10 +73,7 @@ def process_bin(message, raw_text):
     # Accept /bin 123456, !bin 123456, or a BIN by itself.
     match = re.fullmatch(r"(?:/bin|!bin)\s+(\d{6,8})|([0-9]{6,8})", raw_text.strip())
     if not match:
-        bot.reply_to(
-            message,
-            "❌ সঠিক BIN পাঠাও।\nউদাহরণ: /bin 464741",
-        )
+        bot.reply_to(message, "Example: /bin 123456")
         return
 
     bin_number = match.group(1) or match.group(2)
@@ -88,8 +85,8 @@ def process_bin(message, raw_text):
 def start(message):
     bot.reply_to(
         message,
-        "Hello! Send command /bin <number BIN> or !bin <number BIN> "
-        "to get bank information.\n\nExample: /bin 464741"
+        "LFC Check:\n"
+        "Hello! Send command /bin <number BIN> or !bin <number BIN> to get bank information."
     )
 
 
