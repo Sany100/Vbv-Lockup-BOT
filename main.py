@@ -37,8 +37,8 @@ def format_bin_result(bin_number: str, data: dict) -> str:
     flag = country.get("emoji") or "🌍"
     bank_name = (bank.get("name") or "UNKNOWN").upper()
 
-    apple_store_status = "✅ Available ✅" if country_code in APPLE_RETAIL_STORE_COUNTRIES else "❌ Not Available ❌"
-    apple_store_line = "Apple Store ➜" + apple_store_status
+    apple_store_status = "✅ Available ✅" if country_code in APPLE_RETAIL_STORE_COUNTRIES else "❌ Not-Available ❌"
+    apple_store_line = "Apple Store ➜ " + apple_store_status
 
     # Avoid repeating the scheme when the brand already begins with it.
     brand_detail = brand
