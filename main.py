@@ -100,6 +100,7 @@ def main() -> None:
 
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("bin", bin_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_bin))
     log.info("BIN metadata bot is starting.")
     app.run_polling()
