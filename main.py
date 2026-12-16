@@ -132,25 +132,23 @@ def _normalise_provider(name: str, payload: dict):
     return None
 
 
-def _consensus(records, field):
-    values = {}
+def _first_value(records, *fields):
+    """Return the first non-empty value across provider records and aliases."""
     for record in records:
-        value = _clean(record.get(field))
-        if value:
-            values.setdefault(value.casefold(), []).append(value)
-    if not values:
-        return ""
-    ranked = sorted(values.values(), key=len, reverse=True)
-    # If providers disagree equally, do not guess.
-    if len(ranked) > 1 and len(ranked[0]) == len(ranked[1]):
-        return ""
-    return ranked[0][0]
+        for field in fields:
+            value = _clean(record.get(field))
+            if value:
+                return value
+    return ""
 
 
 def fetch_bin_metadata(bin_number: str):
     records = []
     errors = []
     headers = {"User-Agent": "SANY-BIN-Metadata-Bot/1.0"}
+
+    # Query both public metadata providers. Keep partial records: one provider
+    # may know the bank/country while another only knows the scheme.
     for name, endpoint in BIN_APIS.items():
         try:
             response = requests.get(
@@ -161,7 +159,8 @@ def fetch_bin_metadata(bin_number: str):
             if response.status_code == 404:
                 continue
             response.raise_for_status()
-            record = _normalise_provider(name, response.json())
+            payload = response.json()
+            record = _normalise_provider(name, payload)
             if record:
                 records.append(record)
         except (requests.RequestException, ValueError) as exc:
@@ -173,23 +172,43 @@ def fetch_bin_metadata(bin_number: str):
             raise requests.RequestException("All BIN metadata providers failed.")
         return None
 
-    merged = {
-        "scheme": _consensus(records, "scheme") or "UNKNOWN",
-        "type": _consensus(records, "type") or "UNKNOWN",
-        "brand": _consensus(records, "brand") or "UNKNOWN",
-        "country_code": _consensus(records, "country_code") or "??",
+    # Prefer the most complete provider response, then fill any missing
+    # fields from the remaining provider(s). Do not discard fields on a tie.
+    records.sort(
+        key=lambda item: sum(bool(_clean(item.get(key))) for key in (
+            "scheme", "type", "brand", "bank", "country_name", "country_code"
+        )),
+        reverse=True,
+    )
+
+    scheme = _first_value(records, "scheme") or "UNKNOWN"
+    card_type = _first_value(records, "type") or "UNKNOWN"
+    brand = _first_value(records, "brand") or "UNKNOWN"
+    country_code = _first_value(records, "country_code").upper() or "??"
+    country_name = _first_value(records, "country_name") or "UNKNOWN"
+    bank_name = _first_value(records, "bank") or "UNKNOWN"
+    flag = _first_value(records, "flag")
+
+    if not flag and len(country_code) == 2 and country_code.isalpha():
+        flag = chr(127397 + ord(country_code[0])) + chr(127397 + ord(country_code[1]))
+    if not flag:
+        flag = "🌍"
+
+    log.info(
+        "BIN metadata fields: scheme=%s type=%s brand=%s bank=%s country=%s; providers=%d/%d",
+        scheme, card_type, brand, bank_name, country_code, len(records), len(BIN_APIS)
+    )
+    return {
+        "scheme": scheme,
+        "type": card_type,
+        "brand": brand,
+        "country": {
+            "name": country_name,
+            "alpha2": country_code,
+            "emoji": flag,
+        },
+        "bank": {"name": bank_name},
     }
-    country_name = _consensus(records, "country_name") or "UNKNOWN"
-    bank_name = _consensus(records, "bank") or "UNKNOWN"
-    flag_values = [r["flag"] for r in records if r.get("flag")]
-    merged["country"] = {
-        "name": country_name,
-        "alpha2": merged["country_code"],
-        "emoji": flag_values[0] if flag_values else "🌍",
-    }
-    merged["bank"] = {"name": bank_name}
-    log.info("BIN metadata sources returned records: %d/%d", len(records), len(BIN_APIS))
-    return merged
 
 
 async def lookup_bin(update: Update, value: str) -> None:
