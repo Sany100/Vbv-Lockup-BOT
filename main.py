@@ -4,10 +4,10 @@ import getpass
 import requests
 import telebot
 
-# ==================================
+# ==========================================
 # SANY BIN INFO BOT
-# Google Colab compatible
-# ==================================
+# Google Colab + Telegram
+# ==========================================
 
 BOT_TOKEN = os.getenv("BOT_TOKEN") or getpass.getpass("Enter Telegram Bot Token: ")
 if not BOT_TOKEN.strip():
@@ -17,7 +17,7 @@ bot = telebot.TeleBot(BOT_TOKEN.strip())
 BIN_API_URL = "https://lookup.binlist.net/{}"
 
 
-def get_bin_info(bin_number: str) -> str:
+def get_bin_info(bin_number):
     try:
         response = requests.get(
             BIN_API_URL.format(bin_number),
@@ -26,8 +26,7 @@ def get_bin_info(bin_number: str) -> str:
         )
 
         if response.status_code == 429:
-            return "⚠️ BIN API rate limit reached. কিছুক্ষণ পরে আবার চেষ্টা করো।"
-
+            return "⚠️ BIN API rate limit reached. পরে আবার চেষ্টা করো।"
         if response.status_code == 404:
             return "❌ এই BIN-এর তথ্য পাওয়া যায়নি।"
 
@@ -41,13 +40,9 @@ def get_bin_info(bin_number: str) -> str:
         country_name = (country.get("name") or "UNKNOWN").upper()
         country_flag = country.get("emoji") or "🌍"
 
-        # Show only fields returned by the BIN database.
+        # Only display metadata actually returned by the BIN database.
         info_parts = []
-        for value in (
-            data.get("scheme"),
-            data.get("type"),
-            data.get("brand"),
-        ):
+        for value in (data.get("scheme"), data.get("type"), data.get("brand")):
             if value:
                 value = str(value).strip().upper()
                 if value and value not in info_parts:
@@ -55,12 +50,13 @@ def get_bin_info(bin_number: str) -> str:
 
         card_info = " ".join(info_parts) if info_parts else "UNKNOWN"
 
+        # Screenshot-inspired Telegram message layout.
         return (
-            "━━━━ 💳 BIN ANALYSIS 🌂 ━━━\n\n"
+            "━━━━━━ Valid BIN ☂️ ━━━━━━\n\n"
             f"🍀 BIN ➜ {bin_number}\n"
             "🍀 VBV Status ➜ ℹ️ UNKNOWN\n"
             f"🍀 Банк ➜ {bank_name}\n"
-            f"🌍 Страна ➜ {country_flag} {country_name}\n"
+            f"🌍 Страна ➜ {country_flag}  {country_name}\n"
             f"💳 Info ➜ {card_info}\n\n"
             "━━━━━━━━━━━━━━━━━━━━━"
         )
@@ -73,33 +69,45 @@ def get_bin_info(bin_number: str) -> str:
         return "❌ BIN API থেকে সঠিক তথ্য পাওয়া যায়নি।"
 
 
-@bot.message_handler(commands=["start", "help"])
-def start(message):
-    bot.reply_to(
-        message,
-        "💳 SANY BIN INFO BOT\n\n"
-        "একটি 6-8 digit BIN পাঠাও।\n"
-        "উদাহরণ: 406073\n\n"
-        "সম্পূর্ণ কার্ড নম্বর, মেয়াদ বা CVV পাঠাবে না।",
-    )
-
-
-@bot.message_handler(func=lambda message: bool(message.text))
-def handle_bin(message):
-    bin_number = message.text.strip()
-
-    if not re.fullmatch(r"\d{6,8}", bin_number):
-        bot.reply_to(message, "❌ শুধু 6-8 digit BIN পাঠাও। উদাহরণ: 406073")
+def process_bin(message, raw_text):
+    # Accept /bin 123456, !bin 123456, or a BIN by itself.
+    match = re.fullmatch(r"(?:/bin|!bin)\s+(\d{6,8})|([0-9]{6,8})", raw_text.strip())
+    if not match:
+        bot.reply_to(
+            message,
+            "❌ সঠিক BIN পাঠাও।\nউদাহরণ: /bin 464741",
+        )
         return
 
+    bin_number = match.group(1) or match.group(2)
     bot.send_chat_action(message.chat.id, "typing")
     bot.reply_to(message, get_bin_info(bin_number))
 
 
+@bot.message_handler(commands=["start", "help"])
+def start(message):
+    bot.reply_to(
+        message,
+        "Hello! Send command /bin <number BIN> or !bin <number BIN> "
+        "to get bank information.\n\nExample: /bin 464741"
+    )
+
+
+@bot.message_handler(commands=["bin"])
+def bin_command(message):
+    process_bin(message, message.text or "")
+
+
+@bot.message_handler(func=lambda message: bool(message.text) and message.text.strip().lower().startswith("!bin"))
+def bang_bin_command(message):
+    process_bin(message, message.text or "")
+
+
+@bot.message_handler(func=lambda message: bool(message.text) and re.fullmatch(r"\d{6,8}", message.text.strip()) is not None)
+def plain_bin(message):
+    process_bin(message, message.text or "")
+
+
 if __name__ == "__main__":
     print("✅ SANY BIN INFO BOT is running...")
-    bot.infinity_polling(
-        skip_pending=True,
-        timeout=30,
-        long_polling_timeout=30,
-    )
+    bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
